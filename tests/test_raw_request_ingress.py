@@ -19,6 +19,8 @@ from actenon_permit.gateway import mcp_serve
 from actenon_permit.model import Budget, Grant, Scopes
 from actenon_permit.token import grant_to_token
 
+ADMIN_TOKEN = "raw-ingress-test-admin"
+
 
 @pytest.fixture
 def ingress(tmp_path, monkeypatch):
@@ -45,9 +47,10 @@ def ingress(tmp_path, monkeypatch):
 
         monkeypatch.setattr(gateway, name, observed)
     app = FastAPI()
-    mount_proxy(app, gateway)
-    mount_intents(app, gateway)
-    yield gateway, TestClient(app), grant_to_token(grant), calls, dispatched
+    mount_proxy(app, gateway, admin_token=ADMIN_TOKEN)
+    mount_intents(app, gateway, admin_token=ADMIN_TOKEN)
+    client = TestClient(app, headers={"Authorization": f"Bearer {ADMIN_TOKEN}"})
+    yield gateway, client, grant_to_token(grant), calls, dispatched
     store.close()
 
 

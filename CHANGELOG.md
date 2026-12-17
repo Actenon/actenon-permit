@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.0.0] — Unreleased (candidate 2.0.0rc1)
 
+### Security fixes
+- Redact credentials from legacy provider exceptions and nested response keys
+  and containers.
+- Enforce durable SQLite proof replay protection when configured, fail closed
+  on unknown replay-store settings, and protect intent/tool-list management
+  routes with the admin token.
+- Normalize trailing slashes when matching protected boundary routes.
+
 ### Capability provenance consolidation
 
 - Grant v2 HMACs cover immutable authority, excluding live status and remaining

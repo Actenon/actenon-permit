@@ -33,8 +33,8 @@ import hashlib
 import json
 import logging
 import re
-import threading
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -45,6 +45,7 @@ from starlette.responses import JSONResponse, Response
 
 from .manifest import BoundaryEntry, BoundaryManifest, extract_value
 from .proofs import INTENT_HEADER, canonical_parameters, decode_token, parse_audience
+from .replay import MemoryReplayStore, SqliteReplayStore
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +69,8 @@ class BoundaryMiddleware(BaseHTTPMiddleware):
       * the kernel verifies the PCCB against that intent and the boundary's
         audience with the configured trust root (signature, time window,
         action hash, audience);
-      * the proof has not been used before (single use, per process).
+      * the proof has not been used before (single use, using the configured
+        replay store).
 
     The trust root is ``pccb_verifier`` (a kernel ``PCCBVerifier``) or, if
     omitted, the Ed25519 ``public_keys`` of the manifest's trusted issuers.
@@ -85,6 +87,7 @@ class BoundaryMiddleware(BaseHTTPMiddleware):
         *,
         verifier: Any = None,
         pccb_verifier: Any = None,
+        replay_store_path: str | Path | None = None,
     ) -> None:
         super().__init__(app)
         self.manifest = manifest
@@ -96,8 +99,24 @@ class BoundaryMiddleware(BaseHTTPMiddleware):
 
             self._trust_root = trust_root_from_issuers(manifest.trusted_issuers)
         self._kernel_verifier: Any = None
-        self._replay_lock = threading.Lock()
-        self._replay_keys: set[str] = set()
+        replay_store = manifest.enforcement.replay_store
+        if replay_store == "memory":
+            logger.warning(
+                "boundary replay protection is process-local; configure replay_store='sqlite' "
+                "for multi-worker deployments"
+            )
+            self._replay_store = MemoryReplayStore()
+        elif replay_store == "sqlite":
+            path = replay_store_path or (
+                Path.home() / ".actenon-permit" / "boundary-replay.sqlite3"
+            )
+            self._replay_store = SqliteReplayStore(path)
+        else:
+            raise ValueError(f"unsupported boundary replay_store: {replay_store!r}")
+
+    def effective_replay_store(self) -> str:
+        """Return the replay store actually enforcing single-use proofs."""
+        return self._replay_store.name
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         method = request.method
@@ -283,6 +302,12 @@ class BoundaryMiddleware(BaseHTTPMiddleware):
                 )
             )
             if result.valid:
+                try:
+                    pccb_data = decode_token(proof_token)
+                except Exception:  # noqa: BLE001
+                    return _invalid("verified proof could not be claimed for replay protection", "OUTCOME_UNKNOWN")
+                if not self._claim_replay(pccb_data):
+                    return _invalid("replay detected: proof has already been used", "REPLAY_DETECTED")
                 return {"valid": True, "reason": "verified", "proof_id": result.proof_id}
             return _invalid(result.reason, result.refusal_code)
 
@@ -312,23 +337,34 @@ class BoundaryMiddleware(BaseHTTPMiddleware):
             self._trust_root.verify(intent, pccb, context)
         except ProofVerificationError as e:
             return _invalid(f"proof verification failed: {e.refusal_code}", e.refusal_code)
+        if not self._claim_replay(pccb):
+            return _invalid("replay detected: proof has already been used", "REPLAY_DETECTED")
+        return {"valid": True, "reason": "verified", "proof_id": pccb.pccb_id}
+
+    def _claim_replay(self, pccb: Any) -> bool:
+        if isinstance(pccb, dict):
+            pccb_id = pccb.get("pccb_id")
+            nonce = pccb.get("nonce")
+            action_hash = pccb.get("action_hash")
+            audience = pccb.get("audience")
+        else:
+            pccb_id = pccb.pccb_id
+            nonce = pccb.nonce
+            action_hash = pccb.action_hash.to_dict()
+            audience = pccb.audience.to_dict()
         replay_key = hashlib.sha256(
             json.dumps(
                 {
-                    "pccb_id": pccb.pccb_id,
-                    "nonce": pccb.nonce,
-                    "action_hash": pccb.action_hash.to_dict(),
-                    "audience": pccb.audience.to_dict(),
+                    "pccb_id": pccb_id,
+                    "nonce": nonce,
+                    "action_hash": action_hash,
+                    "audience": audience,
                 },
                 sort_keys=True,
                 default=str,
             ).encode("utf-8")
         ).hexdigest()
-        with self._replay_lock:
-            if replay_key in self._replay_keys:
-                return _invalid("replay detected: proof has already been used", "REPLAY_DETECTED")
-            self._replay_keys.add(replay_key)
-        return {"valid": True, "reason": "verified", "proof_id": pccb.pccb_id}
+        return self._replay_store.claim(replay_key)
 
     def get_observe_log(self) -> list[dict[str, Any]]:
         """Retrieve the observe-mode log entries."""

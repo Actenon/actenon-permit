@@ -14,11 +14,13 @@ import os
 import stat
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from actenon_permit import PDP, AutoApproveGate, Broker, Gateway, Ledger, SQLiteStore, ToolRegistry
 from actenon_permit._mock_providers import mock_stripe_refund
 from actenon_permit.control import create_app
+from actenon_permit.gateway import mount_intent_routes, mount_proxy
 from actenon_permit.policy import compile_policy
 from actenon_permit.token import grant_to_token
 
@@ -39,13 +41,13 @@ ADMIN_ROUTES = {
     ("GET", "/approvals/stream"),
     ("GET", "/ledger"),
     ("GET", "/ledger/verify"),
-}
-AGENT_ROUTES = {  # authenticated by the grant token (or the proof) per call
     ("GET", "/proxy/tools"),
-    ("POST", "/proxy/{tool_name}"),
     ("POST", "/intents"),
     ("GET", "/intents"),
     ("GET", "/intents/{intent_id}"),
+}
+AGENT_ROUTES = {  # authenticated by the grant token (or the proof) per call
+    ("POST", "/proxy/{tool_name}"),
     ("POST", "/intents/{intent_id}/execute"),
     ("POST", "/intents/{intent_id}/submit"),
 }
@@ -152,6 +154,8 @@ def test_agent_without_admin_token_cannot_escalate(stack):
     assert agent.post("/grants", json={"policy": rich}).status_code == 401
     assert agent.post(f"/grants/{grant.id}/token").status_code == 401
     assert agent.post("/approvals/act_x/approve").status_code == 401
+    assert agent.get("/proxy/tools").status_code == 401
+    assert agent.post("/intents", json={}).status_code == 401
     listing = agent.get("/grants")
     assert listing.status_code == 401
     assert grant.signature not in listing.text
@@ -171,7 +175,22 @@ def test_operator_with_admin_token_can_do_everything(stack):
     assert child.status_code == 200
     assert admin.post(f"/grants/{grant.id}/revoke").status_code == 200
     assert admin.get("/ledger/verify").json() == {"ok": True}
+    assert admin.get("/proxy/tools").status_code == 200
+    assert admin.get("/intents").status_code == 200
+    assert admin.post("/intents", json={}).status_code != 401
     assert admin.get("/health").status_code == 200
+
+
+def test_standalone_management_mounts_fail_closed_by_default(stack):
+    app = FastAPI()
+    gateway = stack[3]
+    mount_proxy(app, gateway)
+    mount_intent_routes(app, gateway)
+    client = TestClient(app)
+
+    assert client.get("/proxy/tools").status_code == 401
+    assert client.get("/intents").status_code == 401
+    assert client.post("/intents", json={}).status_code == 401
 
 
 def test_token_comparison_is_constant_time(stack, monkeypatch):

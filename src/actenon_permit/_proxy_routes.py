@@ -13,17 +13,20 @@ convenience; this file is the one place we can't.
 
 from typing import Any
 
-from fastapi import Request
+from fastapi import Depends, Request
 from fastapi.responses import JSONResponse
 
 from ._request_json import InvalidRequestJSON, read_request_object
 from .gateway import Gateway
 
 
-def mount(app, gateway: Gateway) -> None:
+def mount(app, gateway: Gateway, *, admin_token: str | None = None) -> None:
     """Mount /proxy/* endpoints on the given FastAPI app."""
+    from .control import _admin_guard
 
-    @app.get("/proxy/tools")
+    admin = [Depends(_admin_guard(admin_token))]
+
+    @app.get("/proxy/tools", dependencies=admin)
     def list_tools() -> dict[str, Any]:
         return {"tools": [t.name for t in gateway.tools.list()]}
 

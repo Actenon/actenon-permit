@@ -76,13 +76,16 @@ class GatewayClient:
     def __init__(self, base_url: str, grant_token: str, admin_token: str | None = None):
         self.base_url = base_url.rstrip("/")
         self.grant_token = grant_token
-        # Operator credential, used only for the scenario's kill-switch step.
-        # An agent never holds it: the control plane (/grants, /approvals,
-        # /ledger) refuses requests without it.
+        # Operator credential for tool discovery and the scenario's kill-switch.
+        # It is separate from the grant token used for execution.
         self.admin_token = admin_token
 
     def list_tools(self) -> list[str]:
-        _, body = _http("GET", f"{self.base_url}/proxy/tools")
+        _, body = _http(
+            "GET",
+            f"{self.base_url}/proxy/tools",
+            headers={"Authorization": f"Bearer {self.admin_token or ''}"},
+        )
         return body.get("tools", [])
 
     def call_tool(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:

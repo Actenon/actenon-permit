@@ -113,8 +113,8 @@ def _make_gateway(tmp_db) -> tuple[Gateway, str]:
 
 
 def _make_client(gateway: Gateway) -> TestClient:
-    app = create_app(gateway=gateway)
-    return TestClient(app)
+    app = create_app(gateway=gateway, admin_token="intent-http-test-admin")
+    return TestClient(app, headers={"Authorization": "Bearer intent-http-test-admin"})
 
 
 # ---------------------------------------------------------------------------

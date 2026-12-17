@@ -491,6 +491,52 @@ def test_9_adapter_exception_does_not_leak_credential(tmp_db):
     assert exc.value.__cause__ is not None
 
 
+def test_legacy_execution_exception_does_not_leak_credential(tmp_db, monkeypatch):
+    secret = "legacy-secret-not-for-disclosure"
+    monkeypatch.setenv("LEGACY_TOKEN", secret)
+    grant = _make_grant(tmp_db)
+    broker = Broker(_make_pdp(tmp_db))
+    action = _make_action()
+
+    def failing_call(credential):
+        raise RuntimeError(f"provider rejected token {credential}")
+
+    with pytest.raises(BrokerExecutionError) as exc:
+        broker.execute(grant, action, _make_decision_allow(), failing_call, "LEGACY_TOKEN")
+
+    assert secret not in str(exc.value)
+    assert exc.value.__cause__ is None
+    assert exc.value.__context__ is None
+
+
+def test_final_redaction_scrubs_dictionary_keys_and_hashable_containers():
+    secret = "nested-secret"
+
+    class ExoticKey:
+        def __str__(self):
+            return f"key-{secret}"
+
+    response = ProviderResponse(
+        ok=True,
+        action="issue.create",
+        provider_action_id=None,
+        provider_evidence={
+            secret: "key value",
+            (secret, "nested"): {secret},
+            frozenset({secret}): (f"prefix-{secret}",),
+            ExoticKey(): "exotic key",
+        },
+    )
+
+    redacted = Broker._final_redact(response, secret)
+    assert secret not in repr(redacted.provider_evidence)
+    assert "<redacted>" in redacted.provider_evidence
+    assert ("<redacted>", "nested") in redacted.provider_evidence
+    assert redacted.provider_evidence[("<redacted>", "nested")] == {"<redacted>"}
+    assert frozenset({"<redacted>"}) in redacted.provider_evidence
+    assert redacted.provider_evidence[frozenset({"<redacted>"})] == ("<redacted>",)
+
+
 # ---------------------------------------------------------------------------
 # 10. Credential resolver failure
 # ---------------------------------------------------------------------------

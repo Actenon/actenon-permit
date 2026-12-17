@@ -93,6 +93,37 @@ def test_gateway_allow(tmp_db, monkeypatch):
     assert result["remaining_budget"] == 30.0
 
 
+def test_legacy_gateway_exception_does_not_disclose_credential(tmp_db, monkeypatch):
+    secret = "gateway-secret-must-not-escape"
+    monkeypatch.setenv("MOCK_STRIPE_KEY", secret)
+    store = SQLiteStore()
+    ledger = Ledger(store)
+    pdp = PDP(store, ledger)
+    tools = ToolRegistry()
+
+    def failing_provider(token, **_params):
+        raise RuntimeError(f"provider rejected {token}")
+
+    tools.register(
+        "refund",
+        action_type="payment.refund",
+        target="stripe",
+        credential_name="MOCK_STRIPE_KEY",
+        real_call=failing_provider,
+    )
+    gateway = Gateway(
+        state=store, ledger=ledger, pdp=pdp, broker=Broker(pdp), tools=tools,
+        approval_gate=AutoApproveGate(),
+    )
+    grant = _make_grant()
+    store.put_grant(grant)
+
+    result = gateway.call_tool("refund", {"amount": 1}, grant_to_token(grant))
+
+    assert result["outcome"] == "DENY"
+    assert secret not in result["reason"]
+
+
 def test_gateway_deny_budget(tmp_db, monkeypatch):
     monkeypatch.setenv("MOCK_STRIPE_KEY", "sk_mock_123")
     store = SQLiteStore()
@@ -261,8 +292,12 @@ def test_http_proxy_list_tools(tmp_db, monkeypatch):
     pdp = PDP(store, ledger)
     gw = _make_gateway(store, ledger, pdp)
 
-    app = create_app(state=store, ledger=ledger, pdp=pdp, gateway=gw, wire_gateway_approvals=False)
-    client = TestClient(app)
+    admin_token = "gateway-test-admin"
+    app = create_app(
+        state=store, ledger=ledger, pdp=pdp, gateway=gw,
+        wire_gateway_approvals=False, admin_token=admin_token,
+    )
+    client = TestClient(app, headers={"Authorization": f"Bearer {admin_token}"})
 
     resp = client.get("/proxy/tools")
     assert resp.status_code == 200

@@ -23,17 +23,20 @@ endpoint.
 
 from typing import Any
 
-from fastapi import Request
+from fastapi import Depends, Request
 from fastapi.responses import JSONResponse
 
 from ._request_json import InvalidRequestJSON, read_request_object
 from .gateway import Gateway
 
 
-def mount(app, gateway: Gateway) -> None:
+def mount(app, gateway: Gateway, *, admin_token: str | None = None) -> None:
     """Mount /intents/* endpoints on the given FastAPI app."""
+    from .control import _admin_guard
 
-    @app.post("/intents")
+    admin = [Depends(_admin_guard(admin_token))]
+
+    @app.post("/intents", dependencies=admin)
     async def create_intent(request: Request) -> JSONResponse:
         try:
             body = await read_request_object(request)
@@ -99,12 +102,12 @@ def mount(app, gateway: Gateway) -> None:
             )
         return JSONResponse(status_code=201, content=intent)
 
-    @app.get("/intents")
+    @app.get("/intents", dependencies=admin)
     def list_intents(requester_subject: str | None = None) -> dict[str, Any]:
         intents = gateway.list_intents(requester_subject=requester_subject)
         return {"intents": intents, "count": len(intents)}
 
-    @app.get("/intents/{intent_id}")
+    @app.get("/intents/{intent_id}", dependencies=admin)
     def get_intent(intent_id: str) -> JSONResponse:
         intent = gateway.get_intent(intent_id)
         if intent is None:
