@@ -1011,7 +1011,7 @@ class Gateway:
 # ---------------------------------------------------------------------------
 
 
-def mount_proxy(app, gateway: Gateway) -> None:
+def mount_proxy(app, gateway: Gateway, *, admin_token: str | None = None) -> None:
     """Mount /proxy/* endpoints on an existing FastAPI app.
 
     Delegates to ``_proxy_routes.mount`` which is a module that does NOT use
@@ -1023,10 +1023,10 @@ def mount_proxy(app, gateway: Gateway) -> None:
     """
     from . import _proxy_routes
 
-    _proxy_routes.mount(app, gateway)
+    _proxy_routes.mount(app, gateway, admin_token=admin_token)
 
 
-def mount_intent_routes(app, gateway: Gateway) -> None:
+def mount_intent_routes(app, gateway: Gateway, *, admin_token: str | None = None) -> None:
     """Mount /intents/* endpoints on an existing FastAPI app (Prompt 10).
 
     Same pattern as ``mount_proxy``: delegates to ``_intent_routes.mount``,
@@ -1035,7 +1035,7 @@ def mount_intent_routes(app, gateway: Gateway) -> None:
     """
     from . import _intent_routes
 
-    _intent_routes.mount(app, gateway)
+    _intent_routes.mount(app, gateway, admin_token=admin_token)
 
 
 # ---------------------------------------------------------------------------

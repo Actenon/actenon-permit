@@ -154,7 +154,13 @@ class Broker:
         secret = self.resolve(credential_name)
         # The secret is a local variable. It is NEVER returned, NEVER logged,
         # NEVER passed anywhere except to real_call.
-        result = real_call(secret)
+        failure: str | None = None
+        try:
+            result = real_call(secret)
+        except Exception as exc:
+            failure = _scrub_text(str(exc), secret)
+        if failure is not None:
+            raise BrokerExecutionError(failure)
 
         actual_cost = extract_cost(result, action)
         self.pdp.commit(grant, action, actual_cost)
@@ -382,9 +388,29 @@ class Broker:
                     return "<redacted>"
                 return v
             if isinstance(v, dict):
-                return {k: _scrub(val) for k, val in v.items()}
+                scrubbed = {}
+                for key, value in v.items():
+                    safe_key = _scrub(key)
+                    try:
+                        hash(safe_key)
+                    except Exception:
+                        safe_key = "<redacted>"
+                    scrubbed[safe_key] = _scrub(value)
+                return scrubbed
             if isinstance(v, list):
                 return [_scrub(item) for item in v]
+            if isinstance(v, tuple):
+                return tuple(_scrub(item) for item in v)
+            if isinstance(v, set):
+                return {_scrub(item) for item in v}
+            if isinstance(v, frozenset):
+                return frozenset(_scrub(item) for item in v)
+            if secret:
+                try:
+                    if secret in str(v):
+                        return "<redacted>"
+                except Exception:
+                    pass
             return v
 
         return ProviderResponse(

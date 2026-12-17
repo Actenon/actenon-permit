@@ -84,8 +84,8 @@ def _make_gateway_with_resource_client(tmp_db, iam_stub: IAMStubServer) -> Gatew
 
 
 def _make_client(gateway: Gateway) -> TestClient:
-    app = create_app(gateway=gateway)
-    return TestClient(app)
+    app = create_app(gateway=gateway, admin_token="intent-submit-test-admin")
+    return TestClient(app, headers={"Authorization": "Bearer intent-submit-test-admin"})
 
 
 # ---------------------------------------------------------------------------

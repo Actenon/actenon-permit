@@ -181,6 +181,11 @@ def test_boundary_match_exact(manifest):
     assert b.id == "refund-api"
 
 
+def test_boundary_match_normalizes_trailing_slashes(manifest):
+    assert manifest.get_boundary("POST", "/refunds/").id == "refund-api"
+    assert manifest.get_boundary("DELETE", "/customers/123/").id == "delete-customer"
+
+
 def test_boundary_match_param(manifest):
     b = manifest.get_boundary("DELETE", "/customers/123")
     assert b is not None
@@ -242,6 +247,15 @@ def test_middleware_no_proof_refused(app_with_middleware):
     assert body["boundary_id"] == "refund-api"
 
 
+def test_middleware_refuses_trailing_slash_route_alias_without_proof(app_with_middleware):
+    response = TestClient(app_with_middleware).post(
+        "/refunds/",
+        json={"payment_intent_id": "pi_123", "amount": 100, "reason": "customer"},
+    )
+    assert response.status_code == 403
+    assert response.json()["refusal_code"] == "PROOF_MISSING"
+
+
 def test_middleware_valid_proof_passes(app_with_middleware, issue_proof):
     """A request with a valid proof passes through to the handler."""
     client = TestClient(app_with_middleware)
@@ -287,6 +301,53 @@ def test_middleware_replay_refused(app_with_middleware, issue_proof):
     resp2 = client.post("/refunds", json=request, headers=proof)
     assert resp2.status_code == 403
     assert "replay" in resp2.json()["reason"].lower()
+
+
+def test_sqlite_replay_store_is_shared_by_middleware_instances(
+    manifest_dict, issuer_keypair, issue_proof, tmp_path, monkeypatch
+):
+    manifest_dict["enforcement"]["replay_store"] = "sqlite"
+    manifest_dict["trusted_issuers"][0]["public_keys"] = [issuer_keypair.public_key_jwk]
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+
+    def app():
+        app = FastAPI()
+
+        @app.post("/refunds")
+        async def create_refund():
+            return {"status": "refunded"}
+
+        app.add_middleware(BoundaryMiddleware, manifest=BoundaryManifest.from_dict(manifest_dict))
+        return app
+
+    proof = issue_proof("pi_shared", 100, "customer")
+    body = {"payment_intent_id": "pi_shared", "amount": 100, "reason": "customer"}
+    first = TestClient(app()).post("/refunds", json=body, headers=proof)
+    replay = TestClient(app()).post("/refunds", json=body, headers=proof)
+    assert first.status_code == 200
+    assert replay.status_code == 403
+    assert replay.json()["refusal_code"] == "REPLAY_DETECTED"
+
+
+def test_effective_replay_store_reports_configured_store(manifest_dict, tmp_path, monkeypatch):
+    from actenon_permit.boundary.middleware import BoundaryMiddleware
+
+    manifest_dict["enforcement"]["replay_store"] = "sqlite"
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    middleware = BoundaryMiddleware(
+        FastAPI(),
+        manifest=BoundaryManifest.from_dict(manifest_dict),
+    )
+    assert middleware.effective_replay_store() == "sqlite"
+
+
+def test_unknown_replay_store_fails_closed(manifest_dict):
+    from actenon_permit.boundary.middleware import BoundaryMiddleware
+
+    manifest_dict["enforcement"]["replay_store"] = "redis"
+    manifest = BoundaryManifest.from_dict(manifest_dict)
+    with pytest.raises(ValueError, match="unsupported boundary replay_store"):
+        BoundaryMiddleware(FastAPI(), manifest=manifest)
 
 
 @pytest.mark.parametrize("signed,actual", [(1, True), (True, 1), ({"nested": [1]}, {"nested": [True]})])

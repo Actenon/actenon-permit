@@ -220,6 +220,8 @@ class BoundaryManifest:
 
 def _path_matches(pattern: str, actual: str) -> bool:
     """Check if an actual path matches a pattern (supports {param} syntax)."""
+    pattern = pattern.rstrip("/") or "/"
+    actual = actual.rstrip("/") or "/"
     # Convert {param} to a wildcard
     import re
     regex = re.sub(r"\{[^}]+\}", r"[^/]+", pattern)

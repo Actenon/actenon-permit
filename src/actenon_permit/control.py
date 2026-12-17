@@ -276,9 +276,10 @@ def create_app(
     ``permit watch`` can approve them. Pass ``wire_gateway_approvals=False``
     to keep the gateway's existing gate (e.g. AutoApproveGate for tests).
 
-    ``admin_token`` protects every control-plane route (all but /health and
-    the gateway's /proxy/* and /intents/*). With ``None`` those routes
-    refuse every request: the control plane is never open.
+    ``admin_token`` protects every control-plane route, plus the gateway's
+    intent and tool-list management routes. Execution routes remain governed
+    by their grant or proof. With ``None`` protected routes refuse every
+    request: the control plane is never open.
     """
     state = state or SQLiteStore()
     ledger = ledger or Ledger(state)
@@ -485,8 +486,8 @@ def create_app(
     if gateway is not None:
         from .gateway import mount_intent_routes, mount_proxy
 
-        mount_proxy(app, gateway)
+        mount_proxy(app, gateway, admin_token=admin_token)
         # v1.3 (Prompt 10): AEI developer surface.
-        mount_intent_routes(app, gateway)
+        mount_intent_routes(app, gateway, admin_token=admin_token)
 
     return app
