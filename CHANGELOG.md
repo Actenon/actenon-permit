@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.0.0] — Unreleased (candidate 2.0.0rc1)
 
+### Security
+
+- Refresh the locked `opentelemetry-api` dependency to 1.46.2, beyond the
+  affected 1.45.1 version.
+
 ### Capability provenance consolidation
 
 - Grant v2 HMACs cover immutable authority, excluding live status and remaining
