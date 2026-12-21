@@ -1,6 +1,16 @@
 # Actenon-Permit
 
-> The open authority broker. Issues signed grants, enforces at the edge, runs the credential broker. The recommended developer entry point for the Actenon ecosystem.
+The grant, policy and credential-broker library that [`actenon-airlock`](https://github.com/Actenon/actenon-airlock) calls.
+It is a lower-level layer, not the place to start. To evaluate Actenon, start with
+[`actenon-scan`](https://github.com/Actenon/actenon-scan) (step 1), then Airlock (step 2).
+
+```bash
+git clone https://github.com/Actenon/actenon-permit && cd actenon-permit
+uv sync --locked --extra dev
+uv run actenon demo
+```
+
+The `actenon` command is in this 2.0.0rc1 source candidate. The PyPI release (1.4.0) installs only `permit`.
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 <!-- PYTHON-BADGE:START -->
@@ -55,7 +65,7 @@ Permit is one of the independent repositories that together close the **executio
 **Optional:** `actenon-cloud` — a managed control plane (private repository, not publicly available). Not required by any component above; every capability in this ecosystem works without it.
 <!-- ECOSYSTEM-TABLE:END -->
 
-Permit is the **on-ramp**. If you are an engineer evaluating Actenon for the first time, this is the repo to start with. It runs **without Cloud** — the `Actenon.local()` SDK constructor gives you an in-process gateway with every feature below, no login, no API key, no hosted account.
+Permit is the layer Airlock uses to turn approved powers into grants and decisions. Use it directly only if you are building your own enforcement point. It runs **without Cloud** — the `Actenon.local()` SDK constructor gives you an in-process gateway with every feature below, no login, no API key, no hosted account.
 
 ---
 
@@ -105,7 +115,7 @@ capabilities, are in
 
 ## What this is
 
-Permit is the **on-ramp** for protected AI-agent execution. It:
+Permit is the authority-broker library underneath Airlock. It:
 
 - **Issues signed grants** — capability tokens that are scoped, bounded (currency + spend cap + rate limit), expiring, revocable, and attenuable (UCAN-style sub-grants that can never exceed the parent on any dimension). Signed with HMAC-SHA256 over canonical JSON.
 - **Runs the PDP** (Policy Decision Point) — deterministic `ALLOW` / `DENY` / `REQUIRE_APPROVAL` decisions per action, with structured reason codes.
@@ -133,7 +143,7 @@ The agent walks away with a Receipt it could not forge; the protected endpoint w
 Python 3.10+ for the Kernel alone. The full stack including Permit requires 3.11+.
 
 ```bash
-pip install actenon-permit              # Python SDK + unified CLI + Boundary Kit (see note below)
+pip install actenon-permit              # PyPI 1.4.0: Python SDK + `permit` CLI (see note below)
 npm install @actenon/sdk                # TypeScript SDK v1.4.0 — discriminated result types, receipt verification, protocol parity with Python
 ```
 
@@ -187,7 +197,7 @@ if (result.mode === "brokered" && result.state === "succeeded") {
 
 Full TypeScript docs in [`ts-sdk/README.md`](ts-sdk/README.md).
 
-## The signed Grant — a capability token with teeth
+## The signed Grant
 
 A Grant is the digital analogue of a physical keycard with a budget and an expiry. The full spec is in [`SPEC.md`](SPEC.md). Each Grant is:
 
@@ -259,13 +269,12 @@ actenon demo                          # full safe brokered demo (8 guarantees)
 actenon protect quickstart ./my-api   # discover + apply + test in one command
 actenon protect deploy --mode observe # staging rollout
 actenon protect deploy --mode enforce # production
-actenon scan                          # run the execution-gap scanner
 actenon doctor                        # diagnose configuration
 ```
 
 `permit serve` hosts the control plane (`/grants`, `/approvals`, `/ledger`) and, with `--with-gateway`, the agent-facing gateway (`/proxy/*`, `/intents/*`) on one localhost port. Control-plane routes require `Authorization: Bearer <admin token>`; the server writes the token to `~/.actenon-permit/admin-token` (0600) and prints only that path (or use `--admin-token-file` / `ACTENON_ADMIN_TOKEN`). Agents only ever hold their grant token, so an agent on the same host cannot issue itself grants, mint tokens, approve its own requests or read other grants. `permit watch` and the TS `ControlPlaneClient({ adminToken })` send the token.
 
-The CLI is the single entry point for the whole ecosystem — including Scan (which lives in a separate repo). It is intentionally a thin orchestrator: every subcommand maps to a function you can also call from the SDK.
+The `actenon` CLI is a thin wrapper over the Permit SDK: every subcommand maps to a function you can also call from the SDK. To scan agent code, use [`actenon-scan`](https://github.com/Actenon/actenon-scan) directly.
 
 ## Boundary Kit — resource-boundary protection in 3 commands
 
@@ -282,7 +291,7 @@ actenon protect deploy --mode observe
 actenon protect deploy --mode enforce
 ```
 
-The manifest is **~95% auto-generated**. Parameter types, target mappings, and action names are extracted from your FastAPI route signatures. The developer only reviews — they don't write mapping code.
+Parameter types, target mappings, and action names in the manifest are extracted from your FastAPI route signatures; you review the result. On a new API, `quickstart` exits 1 until the manifest has a trusted issuer key (`actenon trust add`) and an audience for each boundary; its report names both gaps.
 
 What the Boundary Kit generates:
 
@@ -404,7 +413,7 @@ The Kernel's [Insurer Clarity document](docs/INSURER_CLARITY.md) separates three
 ## PyPI / npm
 
 ```bash
-pip install actenon-permit              # Python SDK + CLI + Boundary Kit
+pip install actenon-permit              # PyPI 1.4.0: Python SDK + `permit` CLI
 npm install @actenon/sdk                # TypeScript SDK v1.4.0
 ```
 
