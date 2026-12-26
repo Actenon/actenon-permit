@@ -23,6 +23,9 @@ on:
   # Allow manual triggers for testing the build step without publishing.
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   release-gate:
     # Publish only the exact v<version> tag, on a commit that is on main

@@ -17,6 +17,9 @@ on:
 env:
   PIP_CONSTRAINT: ${{ github.workspace }}/.github/candidate-constraints.txt
 
+permissions:
+  contents: read
+
 jobs:
   verify-claims:
     # Machine-enforce every claim the README makes about the package itself.

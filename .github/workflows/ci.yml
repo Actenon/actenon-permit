@@ -16,6 +16,9 @@ defaults:
   run:
     shell: bash
 
+permissions:
+  contents: read
+
 jobs:
   required-checks:
     # Branch protection and the publish workflows' release gate read

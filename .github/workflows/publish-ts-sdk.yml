@@ -16,6 +16,9 @@ on:
       - "ts-sdk-v*"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   release-gate:
     # Publish only the exact ts-sdk-v<version> tag, on a commit that is on main
